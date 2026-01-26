@@ -177,10 +177,13 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    function renderTodayChart(rows) {
+    function renderTodayChart(payload) {
         todayChart.innerHTML = '';
         todayXAxis.innerHTML = '';
         todayYAxis.innerHTML = '';
+
+        const rows = payload?.today || [];
+        const avgRows = payload?.average || [];
 
         if (!Array.isArray(rows) || rows.length === 0) {
             const empty = document.createElement('div');
@@ -193,7 +196,19 @@ document.addEventListener('DOMContentLoaded', () => {
         const values = rows
             .map((row) => Number(row.avg))
             .filter((val) => Number.isFinite(val));
-        const maxVal = values.length ? Math.max(...values) : 0;
+        const avgValues = avgRows
+            .map((row) => Number(row.avg))
+            .filter((val) => Number.isFinite(val));
+        const maxVal = values.length || avgValues.length
+            ? Math.max(...values, ...avgValues)
+            : 0;
+
+        const columnCount = rows.length;
+        if (columnCount > 0) {
+            const columns = `repeat(${columnCount}, minmax(0, 1fr))`;
+            todayChart.style.gridTemplateColumns = columns;
+            todayXAxis.style.gridTemplateColumns = columns;
+        }
 
         const yTicks = [maxVal, maxVal / 2, 0];
         yTicks.forEach((tickValue) => {
@@ -240,5 +255,40 @@ document.addEventListener('DOMContentLoaded', () => {
             bar.title = `${label} — ${hasValue ? safeValue.toFixed(1) : '-'}`;
             todayChart.appendChild(bar);
         });
+
+        renderAverageArea(avgRows, maxVal);
+    }
+
+    function renderAverageArea(avgRows, maxVal) {
+        if (!Array.isArray(avgRows) || avgRows.length === 0 || maxVal <= 0) {
+            return;
+        }
+
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.classList.add('area-svg');
+        svg.setAttribute('viewBox', `0 0 ${avgRows.length - 1} 100`);
+        svg.setAttribute('preserveAspectRatio', 'none');
+
+        const points = avgRows.map((row, index) => {
+            const value = Number(row.avg);
+            const safeValue = Number.isFinite(value) ? value : 0;
+            const y = 100 - (safeValue / maxVal) * 100;
+            return `${index},${y}`;
+        });
+
+        const areaPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const linePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        const areaD = `M ${points[0]} L ${points.slice(1).join(' ')} L ${avgRows.length - 1},100 L 0,100 Z`;
+        const lineD = `M ${points[0]} L ${points.slice(1).join(' ')}`;
+
+        areaPath.setAttribute('d', areaD);
+        areaPath.setAttribute('class', 'area-fill');
+
+        linePath.setAttribute('d', lineD);
+        linePath.setAttribute('class', 'area-line');
+
+        svg.appendChild(areaPath);
+        svg.appendChild(linePath);
+        todayChart.appendChild(svg);
     }
 });

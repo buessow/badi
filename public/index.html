@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Badi Visitor Analysis</title>
+    <title>Badi Visitor Intelligence</title>
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -15,6 +15,39 @@
         h1 {
             text-align: center;
             color: #333;
+        }
+        .page-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            position: relative;
+        }
+        .page-header h1 {
+            flex: 1;
+            margin: 0;
+        }
+        .header-icon {
+            width: 90px;
+            height: 90px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            position: absolute;
+            right: 0;
+            top: 0;
+            transform: none;
+            z-index: 3;
+            pointer-events: none;
+        }
+        .header-icon svg {
+            width: 100%;
+            height: 100%;
+            fill: none;
+            stroke: #2c6fb2;
+            stroke-width: 6;
+            stroke-linecap: round;
+            stroke-linejoin: round;
         }
         h2 {
             margin: 0 0 12px 0;
@@ -66,40 +99,67 @@
         .chart-wrapper {
             display: flex;
             gap: 10px;
+            width: 100%;
         }
         .chart-area {
             display: flex;
             flex-direction: column;
             gap: 6px;
             flex: 1;
+            min-width: 0;
         }
         .chart-grid {
-            --bar-width: 6px;
             --bar-gap: 1px;
             display: grid;
             grid-auto-flow: column;
-            grid-auto-columns: var(--bar-width);
+            grid-auto-columns: minmax(0, 1fr);
             gap: var(--bar-gap);
         }
         .bar-chart {
             align-items: flex-end;
             height: 220px;
-            overflow-x: auto;
+            overflow-x: hidden;
             padding: 10px;
             background: #fafafa;
             border: 1px solid #eee;
             border-radius: 6px;
+            width: 100%;
+            position: relative;
+            box-sizing: border-box;
         }
         .bar {
-            width: 6px;
+            width: 100%;
             background: #4a90e2;
             border-radius: 2px 2px 0 0;
+            position: relative;
+            z-index: 2;
         }
         .bar.hour {
             background: #2c6fb2;
         }
         .bar.missing {
             background: #ddd;
+        }
+        .area-svg {
+            position: absolute;
+            left: 10px;
+            right: 10px;
+            top: 10px;
+            bottom: 10px;
+            width: calc(100% - 20px);
+            height: calc(100% - 20px);
+            pointer-events: none;
+            z-index: 1;
+        }
+        .area-fill {
+            fill: rgba(255, 99, 132, 0.2);
+        }
+        .area-line {
+            fill: none;
+            stroke: rgba(255, 99, 132, 0.9);
+            stroke-width: 0.6;
+            vector-effect: non-scaling-stroke;
+            stroke-linecap: butt;
         }
         .y-axis {
             display: flex;
@@ -117,6 +177,9 @@
             font-size: 10px;
             color: #666;
             padding: 0 10px;
+            width: 100%;
+            overflow: hidden;
+            box-sizing: border-box;
         }
         .x-axis .tick {
             grid-column: span 4;
@@ -138,8 +201,23 @@
     </style>
 </head>
 <body>
-    <h1>Badi Visitor Analytics</h1>
-    
+    <div class="page-header">
+        <h1>Badi Visitor Intelligence</h1>
+        <div class="header-icon" aria-hidden="true" title="Swimmer">
+            <svg viewBox="0 0 128 128" role="img" focusable="false" aria-label="Swimming icon">
+                <rect x="2" y="2" width="124" height="124" rx="6" fill="#ffffff" stroke="none"></rect>
+                <polygon points="2,2 2,126 126,126" fill="#2c6fb2"></polygon>
+                <g fill="none" stroke="#0b3d91" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="82" cy="34" r="10"></circle>
+                    <path d="M22 66 L58 42 L102 56"></path>
+                    <path d="M42 70 L78 88"></path>
+                    <path d="M8 92 q14-8 28 0 t28 0 t28 0 t28 0"></path>
+                    <path d="M4 106 q14-8 28 0 t28 0 t28 0 t28 0"></path>
+                </g>
+            </svg>
+        </div>
+    </div>
+
     <div class="controls">
         <select id="badiSelector">
             <option value="" disabled selected>Select a Badi...</option>
@@ -173,7 +251,7 @@
                 <div id="todayXAxis" class="x-axis chart-grid"></div>
             </div>
         </div>
-        <div class="legend">15-minute buckets for today (hover bars for time/value)</div>
+        <div class="legend">15-minute buckets for today (bars) + weekday average (area)</div>
     </div>
 
     <script src="script.js"></script>

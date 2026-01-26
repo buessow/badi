@@ -165,7 +165,8 @@ app.get('/api/today/:badi', async (req, res) => {
                 WITH bounds AS (
                     SELECT
                         (date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') AT TIME ZONE 'Europe/Zurich') AS day_start_utc,
-                        ((date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') + interval '1 day') AT TIME ZONE 'Europe/Zurich') AS day_end_utc
+                        ((date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') + interval '1 day') AT TIME ZONE 'Europe/Zurich') AS day_end_utc,
+                        EXTRACT(DOW FROM now() AT TIME ZONE 'Europe/Zurich') AS today_dow
                 ),
                 slots AS (
                     SELECT generate_series(
@@ -188,23 +189,49 @@ app.get('/api/today/:badi', async (req, res) => {
                       AND time < bounds.day_end_utc
                       AND currentfill IS NOT NULL
                     GROUP BY slot_time
+                ),
+                historical AS (
+                    SELECT
+                        EXTRACT(HOUR FROM time AT TIME ZONE 'Europe/Zurich') AS hour,
+                        floor(extract(minute from time AT TIME ZONE 'Europe/Zurich') / 15) AS quarter,
+                        AVG(currentfill) AS avg_fill
+                    FROM occup, bounds
+                    WHERE uid = $1
+                      AND time < bounds.day_start_utc
+                      AND EXTRACT(DOW FROM time AT TIME ZONE 'Europe/Zurich') = bounds.today_dow
+                      AND currentfill IS NOT NULL
+                    GROUP BY hour, quarter
                 )
                 SELECT
                     slots.slot_time,
-                    actual.avg_fill
+                    actual.avg_fill AS actual_fill,
+                    historical.avg_fill AS avg_fill
                 FROM slots
                 LEFT JOIN actual ON actual.slot_time = slots.slot_time
+                LEFT JOIN LATERAL (
+                    SELECT
+                        EXTRACT(HOUR FROM slots.slot_time AT TIME ZONE 'Europe/Zurich') AS hour,
+                        floor(extract(minute from slots.slot_time AT TIME ZONE 'Europe/Zurich') / 15) AS quarter
+                ) slot_parts ON true
+                LEFT JOIN historical
+                  ON historical.hour = slot_parts.hour
+                 AND historical.quarter = slot_parts.quarter
                 ORDER BY slots.slot_time
             `,
             [uid]
         );
 
-        const result = rows.map((row) => ({
+        const today = rows.map((row) => ({
+            time: row.slot_time,
+            avg: row.actual_fill === null ? null : parseFloat(Number(row.actual_fill).toFixed(1))
+        }));
+
+        const average = rows.map((row) => ({
             time: row.slot_time,
             avg: row.avg_fill === null ? null : parseFloat(Number(row.avg_fill).toFixed(1))
         }));
 
-        res.json(result);
+        res.json({ today, average });
     } catch (error) {
         console.error('DB error:', error.message);
         res.status(500).json({ error: 'Database error' });
