@@ -16,6 +16,11 @@
             text-align: center;
             color: #333;
         }
+        h2 {
+            margin: 0 0 12px 0;
+            font-size: 18px;
+            color: #333;
+        }
         .controls {
             margin: 20px 0;
             text-align: center;
@@ -58,6 +63,72 @@
         td.cell:hover {
             border: 1px solid #999;
         }
+        .chart-wrapper {
+            display: flex;
+            gap: 10px;
+        }
+        .chart-area {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            flex: 1;
+        }
+        .chart-grid {
+            --bar-width: 6px;
+            --bar-gap: 1px;
+            display: grid;
+            grid-auto-flow: column;
+            grid-auto-columns: var(--bar-width);
+            gap: var(--bar-gap);
+        }
+        .bar-chart {
+            align-items: flex-end;
+            height: 220px;
+            overflow-x: auto;
+            padding: 10px;
+            background: #fafafa;
+            border: 1px solid #eee;
+            border-radius: 6px;
+        }
+        .bar {
+            width: 6px;
+            background: #4a90e2;
+            border-radius: 2px 2px 0 0;
+        }
+        .bar.hour {
+            background: #2c6fb2;
+        }
+        .bar.missing {
+            background: #ddd;
+        }
+        .y-axis {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            height: 220px;
+            font-size: 10px;
+            color: #666;
+            min-width: 40px;
+        }
+        .y-axis .tick {
+            text-align: right;
+        }
+        .x-axis {
+            font-size: 10px;
+            color: #666;
+            padding: 0 10px;
+        }
+        .x-axis .tick {
+            grid-column: span 4;
+            text-align: left;
+            white-space: nowrap;
+        }
+        .chart-empty {
+            color: #666;
+            font-size: 13px;
+            padding: 10px;
+            grid-column: 1 / -1;
+        }
         .legend {
             margin-top: 10px;
             text-align: right;
@@ -78,6 +149,7 @@
     <div id="loading" style="display: none; text-align: center;">Loading data...</div>
 
     <div id="results" class="heatmap-container" style="display: none;">
+        <h2>Average Occupancy</h2>
         <table id="heatmapTable">
             <thead>
                 <tr>
@@ -90,6 +162,18 @@
             </tbody>
         </table>
         <div class="legend">Values represent average visitor count</div>
+    </div>
+
+    <div id="todayResults" class="heatmap-container" style="display: none; margin-top: 20px;">
+        <h2>Today</h2>
+        <div class="chart-wrapper">
+            <div id="todayYAxis" class="y-axis"></div>
+            <div class="chart-area">
+                <div id="todayChart" class="bar-chart chart-grid"></div>
+                <div id="todayXAxis" class="x-axis chart-grid"></div>
+            </div>
+        </div>
+        <div class="legend">15-minute buckets for today (hover bars for time/value)</div>
     </div>
 
     <script src="script.js"></script>

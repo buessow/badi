@@ -1,8 +1,29 @@
 document.addEventListener('DOMContentLoaded', () => {
     const selector = document.getElementById('badiSelector');
     const resultsDiv = document.getElementById('results');
+    const todayResultsDiv = document.getElementById('todayResults');
     const loadingDiv = document.getElementById('loading');
     const table = document.getElementById('heatmapTable');
+    const todayChart = document.getElementById('todayChart');
+    const todayXAxis = document.getElementById('todayXAxis');
+    const todayYAxis = document.getElementById('todayYAxis');
+    const timeFormatter = new Intl.DateTimeFormat('de-CH', {
+        timeZone: 'Europe/Zurich',
+        hour: '2-digit',
+        minute: '2-digit'
+    });
+    const timePartsFormatter = new Intl.DateTimeFormat('de-CH', {
+        timeZone: 'Europe/Zurich',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+    });
+
+    function formatAxisValue(value) {
+        if (!Number.isFinite(value)) return '0';
+        if (value >= 100) return Math.round(value).toString();
+        return value.toFixed(1);
+    }
     
     let badiByUid = new Map();
 
@@ -69,19 +90,25 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             selector.value = "";
             resultsDiv.style.display = 'none';
+            todayResultsDiv.style.display = 'none';
         }
     });
 
     function loadBadiData(uid) {
         loadingDiv.style.display = 'block';
         resultsDiv.style.display = 'none';
+        todayResultsDiv.style.display = 'none';
 
-        fetch(`/api/data/${encodeURIComponent(uid)}`)
-            .then(res => res.json())
-            .then(data => {
-                renderHeatmap(data);
+        Promise.all([
+            fetch(`/api/data/${encodeURIComponent(uid)}`).then(res => res.json()),
+            fetch(`/api/today/${encodeURIComponent(uid)}`).then(res => res.json())
+        ])
+            .then(([heatmapData, todayData]) => {
+                renderHeatmap(heatmapData);
+                renderTodayChart(todayData);
                 loadingDiv.style.display = 'none';
                 resultsDiv.style.display = 'block';
+                todayResultsDiv.style.display = 'block';
             })
             .catch(err => {
                 console.error('Error fetching data:', err);
@@ -147,6 +174,71 @@ document.addEventListener('DOMContentLoaded', () => {
                 tr.appendChild(td);
             }
             tbody.appendChild(tr);
+        });
+    }
+
+    function renderTodayChart(rows) {
+        todayChart.innerHTML = '';
+        todayXAxis.innerHTML = '';
+        todayYAxis.innerHTML = '';
+
+        if (!Array.isArray(rows) || rows.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'chart-empty';
+            empty.textContent = 'No data for today yet.';
+            todayChart.appendChild(empty);
+            return;
+        }
+
+        const values = rows
+            .map((row) => Number(row.avg))
+            .filter((val) => Number.isFinite(val));
+        const maxVal = values.length ? Math.max(...values) : 0;
+
+        const yTicks = [maxVal, maxVal / 2, 0];
+        yTicks.forEach((tickValue) => {
+            const tick = document.createElement('div');
+            tick.className = 'tick';
+            tick.textContent = formatAxisValue(tickValue);
+            todayYAxis.appendChild(tick);
+        });
+
+        for (let hour = 0; hour < 24; hour += 1) {
+            const tick = document.createElement('div');
+            tick.className = 'tick';
+            tick.textContent = hour % 2 === 0 ? hour.toString().padStart(2, '0') : '';
+            todayXAxis.appendChild(tick);
+        }
+
+        rows.forEach((row) => {
+            const value = Number(row.avg);
+            const hasValue = Number.isFinite(value);
+            const safeValue = hasValue ? value : 0;
+            const heightPercent = maxVal > 0 ? (safeValue / maxVal) * 100 : 0;
+
+            const bar = document.createElement('div');
+            bar.className = 'bar';
+            bar.style.height = `${Math.max(1, heightPercent)}%`;
+
+            const date = new Date(row.time);
+            let label = '-';
+            let isHour = false;
+            if (!Number.isNaN(date.getTime())) {
+                label = timeFormatter.format(date);
+                const parts = timePartsFormatter.formatToParts(date);
+                const minute = parts.find((part) => part.type === 'minute')?.value;
+                isHour = minute === '00';
+            }
+
+            if (isHour) {
+                bar.classList.add('hour');
+            }
+            if (!hasValue) {
+                bar.classList.add('missing');
+            }
+
+            bar.title = `${label} — ${hasValue ? safeValue.toFixed(1) : '-'}`;
+            todayChart.appendChild(bar);
         });
     }
 });
