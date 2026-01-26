@@ -1,55 +1,98 @@
 const WebSocket = require('ws');
-const fs = require('fs');
+const { Pool } = require('pg');
 
 const WS_URL = 'wss://badi-public.crowdmonitor.ch:9591/api';
-const CSV_FILE = 'badi_data.csv';
+const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined
+});
+const dbRetryAttempts = Number(process.env.DB_RETRY_ATTEMPTS) || 5;
+const dbRetryDelayMs = Number(process.env.DB_RETRY_DELAY_MS) || 2000;
 
-/**
- * Appends data to CSV. 
- * If new locations are found, it rewrites the header and shifts existing data.
- */
-function saveToCsv(data) {
-    const timestamp = new Date().toISOString();
-    let headers = [];
-    
-    // 1. Read existing headers if file exists
-    if (fs.existsSync(CSV_FILE)) {
-        const firstLine = fs.readFileSync(CSV_FILE, 'utf8').split('\n')[0];
-        if (firstLine) headers = firstLine.split(',');
-    }
+function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
-    // 2. Map current data to a dictionary for easy lookup
-    const currentValues = { "Timestamp": timestamp };
-    data.forEach(item => {
-        // Use Name + UID as header to differentiate "Bern" entries
-        const headerName = `"${item.name} (${item.uid})"`;
-        currentValues[headerName] = item.currentfill;
-    });
-
-    // 3. Check if we have new headers
-    let headerChanged = false;
-    Object.keys(currentValues).forEach(h => {
-        if (!headers.includes(h)) {
-            headers.push(h);
-            headerChanged = true;
-        }
-    });
-
-    if (headerChanged || !fs.existsSync(CSV_FILE)) {
-        // Sort headers (Timestamp first)
-        headers.sort((a, b) => a === '"Timestamp"' ? -1 : b === '"Timestamp"' ? 1 : a.localeCompare(b));
-        
-        // This is a simplified approach: for local CSVs, if headers change often, 
-        // we'd usually pre-define them. Here we just ensure the header exists.
-        if (!fs.existsSync(CSV_FILE)) {
-            fs.writeFileSync(CSV_FILE, headers.join(',') + '\n');
+async function withRetry(action, label, attempts, delayMs) {
+    let lastError;
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+        try {
+            return await action();
+        } catch (error) {
+            lastError = error;
+            console.error(`${label} failed (attempt ${attempt}/${attempts}): ${error.message}`);
+            if (attempt < attempts) {
+                await sleep(delayMs);
+            }
         }
     }
+    throw lastError;
+}
 
-    // 4. Create the row based on current header order
-    const row = headers.map(h => currentValues[h] || "0");
-    fs.appendFileSync(CSV_FILE, row.join(',') + '\n');
-    console.log(`[${timestamp}] Data saved for ${data.length} locations.`);
+async function ensureSchema() {
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS pool (
+            uid TEXT PRIMARY KEY,
+            name TEXT NOT NULL
+        );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS occup (
+            uid TEXT NOT NULL REFERENCES pool(uid),
+            time TIMESTAMPTZ NOT NULL,
+            maxspace INTEGER,
+            freespace INTEGER,
+            currentfill INTEGER
+        );
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS occup_uid_time_idx
+        ON occup (uid, time);
+    `);
+}
+
+function toNumber(value) {
+    const numberValue = Number(value);
+    return Number.isFinite(numberValue) ? numberValue : null;
+}
+
+async function saveToDb(data) {
+    const timestamp = new Date();
+    const client = await pool.connect();
+
+    try {
+        await client.query('BEGIN');
+
+        for (const item of data) {
+            if (!item || !item.uid || !item.name) {
+                continue;
+            }
+
+            await client.query(
+                'INSERT INTO pool (uid, name) VALUES ($1, $2) ON CONFLICT (uid) DO UPDATE SET name = EXCLUDED.name',
+                [item.uid, item.name]
+            );
+
+            const maxspace = toNumber(item.maxspace ?? item.maxSpace);
+            const freespace = toNumber(item.freespace ?? item.freeSpace);
+            const currentfill = toNumber(item.currentfill);
+
+            await client.query(
+                'INSERT INTO occup (uid, time, maxspace, freespace, currentfill) VALUES ($1, $2, $3, $4, $5)',
+                [item.uid, timestamp, maxspace, freespace, currentfill]
+            );
+        }
+
+        await client.query('COMMIT');
+        console.log(`[${timestamp.toISOString()}] Data saved for ${data.length} locations.`);
+    } catch (error) {
+        await client.query('ROLLBACK');
+        console.error('DB insert error:', error.message);
+    } finally {
+        client.release();
+    }
 }
 
 function fetchData() {
@@ -59,13 +102,13 @@ function fetchData() {
         ws.send('all');
     });
 
-    ws.on('message', (message) => {
+    ws.on('message', async (message) => {
         try {
             const data = JSON.parse(message);
-            saveToCsv(data);
-            ws.close();
-        } catch (e) {
-            console.error('JSON Parse Error:', e.message);
+            await saveToDb(data);
+        } catch (error) {
+            console.error('JSON Parse Error:', error.message);
+        } finally {
             ws.close();
         }
     });
@@ -75,10 +118,16 @@ function fetchData() {
     });
 }
 
-// Installation instructions
-// Run: npm install ws
-// Then: node badi_to_csv.js
+async function start() {
+    try {
+        await withRetry(ensureSchema, 'DB init', dbRetryAttempts, dbRetryDelayMs);
+        console.log('Badi DB Logger started. Checking every 60 seconds...');
+        fetchData();
+        setInterval(fetchData, 60000);
+    } catch (error) {
+        console.error('Failed to initialize database:', error.message);
+        process.exit(1);
+    }
+}
 
-console.log('Badi CSV Logger started. Checking every 60 seconds...');
-fetchData();
-setInterval(fetchData, 60000);
+start();

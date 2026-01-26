@@ -4,60 +4,79 @@ document.addEventListener('DOMContentLoaded', () => {
     const loadingDiv = document.getElementById('loading');
     const table = document.getElementById('heatmapTable');
     
+    let badiByUid = new Map();
+
+    function extractUid(value) {
+        if (!value) return null;
+        const match = value.match(/\(([^)]+)\)\s*$/);
+        return match ? match[1] : value;
+    }
+
+    function getValidUid(param) {
+        const uid = extractUid(param);
+        return uid && badiByUid.has(uid) ? uid : null;
+    }
+
     // Load Badi list
     fetch('/api/badis')
         .then(res => res.json())
         .then(badis => {
-            badis.sort();
-            badis.forEach(badi => {
+            const sorted = badis
+                .slice()
+                .sort((a, b) => a.name.localeCompare(b.name));
+
+            sorted.forEach(badi => {
+                badiByUid.set(badi.uid, badi);
                 const option = document.createElement('option');
-                option.value = badi;
-                option.textContent = badi;
+                option.value = badi.uid;
+                option.textContent = badi.name;
                 selector.appendChild(option);
             });
 
             // Check for URL parameter
             const urlParams = new URLSearchParams(window.location.search);
             const initialBadi = urlParams.get('badi');
+            const initialUid = getValidUid(initialBadi);
             
-            if (initialBadi && badis.includes(initialBadi)) {
-                selector.value = initialBadi;
-                loadBadiData(initialBadi);
+            if (initialUid) {
+                selector.value = initialUid;
+                loadBadiData(initialUid);
             }
         })
         .catch(err => console.error('Error loading badis:', err));
 
     // Handle selection
     selector.addEventListener('change', (e) => {
-        const badi = e.target.value;
-        if (!badi) return;
+        const uid = e.target.value;
+        if (!uid) return;
 
         // Update URL
         const url = new URL(window.location);
-        url.searchParams.set('badi', badi);
+        url.searchParams.set('badi', uid);
         window.history.pushState({}, '', url);
 
-        loadBadiData(badi);
+        loadBadiData(uid);
     });
 
     // Handle browser back/forward buttons
     window.addEventListener('popstate', () => {
         const urlParams = new URLSearchParams(window.location.search);
         const badi = urlParams.get('badi');
-        if (badi) {
-            selector.value = badi;
-            loadBadiData(badi);
+        const uid = getValidUid(badi);
+        if (uid) {
+            selector.value = uid;
+            loadBadiData(uid);
         } else {
             selector.value = "";
             resultsDiv.style.display = 'none';
         }
     });
 
-    function loadBadiData(badi) {
+    function loadBadiData(uid) {
         loadingDiv.style.display = 'block';
         resultsDiv.style.display = 'none';
 
-        fetch(`/api/data/${encodeURIComponent(badi)}`)
+        fetch(`/api/data/${encodeURIComponent(uid)}`)
             .then(res => res.json())
             .then(data => {
                 renderHeatmap(data);
