@@ -22,8 +22,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function formatAxisValue(value) {
         if (!Number.isFinite(value)) return '0';
-        if (value >= 100) return Math.round(value).toString();
-        return value.toFixed(1);
+        return Math.round(value).toString();
     }
     
     let badiByUid = new Map();
@@ -141,7 +140,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tbody.innerHTML = '';
 
         // Create Hour Headers
-        for (let h = 0; h < 24; h++) {
+        for (let h = 6; h <= 22; h++) {
             const th = document.createElement('th');
             th.textContent = h.toString().padStart(2, '0');
             thead.appendChild(th);
@@ -169,7 +168,7 @@ document.addEventListener('DOMContentLoaded', () => {
             tr.appendChild(th);
 
             // Hour Cells
-            for (let h = 0; h < 24; h++) {
+            for (let h = 6; h <= 22; h++) {
                 const td = document.createElement('td');
                 const val = data[day][h] || 0;
                 
@@ -233,18 +232,23 @@ document.addEventListener('DOMContentLoaded', () => {
             todayXAxis.style.gridTemplateColumns = columns;
         }
 
-        const yTicks = [maxVal, maxVal / 2, 0];
-        yTicks.forEach((tickValue) => {
+        const yTickOffset = -4;
+        const xTickOffset = 0;
+        const tickStep = 50;
+        const topTick = maxVal > 0 ? Math.ceil(maxVal / tickStep) * tickStep : 0;
+        for (let tickValue = topTick; tickValue >= 0; tickValue -= tickStep) {
             const tick = document.createElement('div');
             tick.className = 'tick';
             tick.textContent = formatAxisValue(tickValue);
+            tick.style.transform = `translateX(${yTickOffset}px)`;
             todayYAxis.appendChild(tick);
-        });
+        }
 
-        for (let hour = 0; hour < 24; hour += 1) {
+        for (let hour = 6; hour <= 22; hour += 1) {
             const tick = document.createElement('div');
             tick.className = 'tick';
-            tick.textContent = hour % 2 === 0 ? hour.toString().padStart(2, '0') : '';
+            tick.textContent = (hour - 6) % 2 === 0 ? hour.toString().padStart(2, '0') : '';
+            tick.style.transform = `translateX(${xTickOffset}px)`;
             todayXAxis.appendChild(tick);
         }
 

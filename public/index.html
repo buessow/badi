@@ -49,6 +49,11 @@
             stroke-linecap: round;
             stroke-linejoin: round;
         }
+        @media (max-width: 768px) {
+            .header-icon {
+                display: none;
+            }
+        }
         h2 {
             margin: 0 0 12px 0;
             font-size: 18px;
@@ -119,13 +124,14 @@
             align-items: flex-end;
             height: 220px;
             overflow-x: hidden;
-            padding: 10px;
+            padding: 10px 4px;
             background: #fafafa;
             border: 1px solid #eee;
             border-radius: 6px;
             width: 100%;
             position: relative;
             box-sizing: border-box;
+            max-height: 30vw;
         }
         .bar {
             width: 100%;
@@ -142,11 +148,11 @@
         }
         .area-svg {
             position: absolute;
-            left: 10px;
-            right: 10px;
+            left: 4px;
+            right: 4px;
             top: 10px;
             bottom: 10px;
-            width: calc(100% - 20px);
+            width: calc(100% - 8px);
             height: calc(100% - 20px);
             pointer-events: none;
             z-index: 1;
@@ -168,7 +174,10 @@
             height: 220px;
             font-size: 10px;
             color: #666;
-            min-width: 40px;
+            min-width: 5px;
+            max-height: 30vw;
+            padding-right: 0;
+            margin-left: -6px;
         }
         .y-axis .tick {
             text-align: right;
@@ -176,7 +185,7 @@
         .x-axis {
             font-size: 10px;
             color: #666;
-            padding: 0 10px;
+            padding: 0 4px;
             width: 100%;
             overflow: hidden;
             box-sizing: border-box;

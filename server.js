@@ -168,13 +168,20 @@ app.get('/api/today/:badi', async (req, res) => {
                         ((date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') + interval '1 day') AT TIME ZONE 'Europe/Zurich') AS day_end_utc,
                         EXTRACT(DOW FROM now() AT TIME ZONE 'Europe/Zurich') AS today_dow
                 ),
+                windowed AS (
+                    SELECT
+                        day_start_utc + interval '6 hours' AS window_start_utc,
+                        day_start_utc + interval '23 hours' AS window_end_utc,
+                        today_dow
+                    FROM bounds
+                ),
                 slots AS (
                     SELECT generate_series(
-                        day_start_utc,
-                        day_end_utc - interval '15 minutes',
+                        window_start_utc,
+                        window_end_utc - interval '15 minutes',
                         interval '15 minutes'
                     ) AS slot_time
-                    FROM bounds
+                    FROM windowed
                 ),
                 actual AS (
                     SELECT
@@ -183,10 +190,10 @@ app.get('/api/today/:badi', async (req, res) => {
                             + floor(extract(minute from time AT TIME ZONE 'Europe/Zurich') / 15) * interval '15 minutes'
                         ) AT TIME ZONE 'Europe/Zurich' AS slot_time,
                         AVG(currentfill) AS avg_fill
-                    FROM occup, bounds
+                    FROM occup, windowed
                     WHERE uid = $1
-                      AND time >= bounds.day_start_utc
-                      AND time < bounds.day_end_utc
+                      AND time >= windowed.window_start_utc
+                      AND time < windowed.window_end_utc
                       AND currentfill IS NOT NULL
                     GROUP BY slot_time
                 ),
@@ -195,10 +202,10 @@ app.get('/api/today/:badi', async (req, res) => {
                         EXTRACT(HOUR FROM time AT TIME ZONE 'Europe/Zurich') AS hour,
                         floor(extract(minute from time AT TIME ZONE 'Europe/Zurich') / 15) AS quarter,
                         AVG(currentfill) AS avg_fill
-                    FROM occup, bounds
+                    FROM occup, windowed
                     WHERE uid = $1
-                      AND time < bounds.day_start_utc
-                      AND EXTRACT(DOW FROM time AT TIME ZONE 'Europe/Zurich') = bounds.today_dow
+                      AND time < windowed.window_start_utc
+                      AND EXTRACT(DOW FROM time AT TIME ZONE 'Europe/Zurich') = windowed.today_dow
                       AND currentfill IS NOT NULL
                     GROUP BY hour, quarter
                 )
