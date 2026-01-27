@@ -14,7 +14,27 @@
         }
         h1 {
             text-align: center;
-            color: #333;
+            color: #0b3d91;
+            background: linear-gradient(180deg, #0b3d91 0%, #2c6fb2 45%, #4fc3f7 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            position: relative;
+        }
+        h1::after {
+            content: "";
+            display: block;
+            height: 6px;
+            margin: 8px auto 0;
+            width: 220px;
+            background: repeating-linear-gradient(
+                -45deg,
+                #4fc3f7 0,
+                #4fc3f7 10px,
+                #2c6fb2 10px,
+                #2c6fb2 20px
+            );
+            border-radius: 999px;
         }
         .page-header {
             display: flex;
