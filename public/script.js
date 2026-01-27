@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const todayChart = document.getElementById('todayChart');
     const todayXAxis = document.getElementById('todayXAxis');
     const todayYAxis = document.getElementById('todayYAxis');
+    const todayTitle = document.getElementById('todayTitle');
     const timeFormatter = new Intl.DateTimeFormat('de-CH', {
         timeZone: 'Europe/Zurich',
         hour: '2-digit',
@@ -38,6 +39,14 @@ document.addEventListener('DOMContentLoaded', () => {
         return uid && badiByUid.has(uid) ? uid : null;
     }
 
+    function updateTodayTitle(value) {
+        if (Number.isFinite(value)) {
+            todayTitle.textContent = `Today — ${Math.round(value)}`;
+        } else {
+            todayTitle.textContent = 'Today';
+        }
+    }
+
     // Load Badi list
     fetch('/api/badis')
         .then(res => res.json())
@@ -61,6 +70,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             if (initialUid) {
                 selector.value = initialUid;
+                updateTodayTitle(null);
                 loadBadiData(initialUid);
             }
         })
@@ -86,11 +96,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const uid = getValidUid(badi);
         if (uid) {
             selector.value = uid;
+            updateTodayTitle(null);
             loadBadiData(uid);
         } else {
             selector.value = "";
             resultsDiv.style.display = 'none';
             todayResultsDiv.style.display = 'none';
+            updateTodayTitle(null);
         }
     });
 
@@ -115,6 +127,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 loadingDiv.textContent = 'Error loading data.';
             });
     }
+
+    setInterval(() => {
+        window.location.reload();
+    }, 5 * 60 * 1000);
 
     function renderHeatmap(data) {
         const thead = table.querySelector('thead tr');
@@ -190,8 +206,15 @@ document.addEventListener('DOMContentLoaded', () => {
             empty.className = 'chart-empty';
             empty.textContent = 'No data for today yet.';
             todayChart.appendChild(empty);
+            updateTodayTitle(null);
             return;
         }
+
+        const latestValue = [...rows]
+            .reverse()
+            .map((row) => row.avg)
+            .find((val) => Number.isFinite(val));
+        updateTodayTitle(latestValue);
 
         const values = rows
             .map((row) => Number(row.avg))
@@ -264,22 +287,28 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        const points = avgRows.map((row, index) => {
+            const value = Number(row.avg);
+            const safeValue = Number.isFinite(value) ? value : 0;
+            const y = 100 - (safeValue / maxVal) * 100;
+            return { x: index, y };
+        });
+
+        const curvePath = buildQuadraticPath(points);
+        if (!curvePath) {
+            return;
+        }
+
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.classList.add('area-svg');
         svg.setAttribute('viewBox', `0 0 ${avgRows.length - 1} 100`);
         svg.setAttribute('preserveAspectRatio', 'none');
 
-        const points = avgRows.map((row, index) => {
-            const value = Number(row.avg);
-            const safeValue = Number.isFinite(value) ? value : 0;
-            const y = 100 - (safeValue / maxVal) * 100;
-            return `${index},${y}`;
-        });
-
         const areaPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
         const linePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-        const areaD = `M ${points[0]} L ${points.slice(1).join(' ')} L ${avgRows.length - 1},100 L 0,100 Z`;
-        const lineD = `M ${points[0]} L ${points.slice(1).join(' ')}`;
+        const lastX = avgRows.length - 1;
+        const areaD = `${curvePath} L ${lastX},100 L 0,100 Z`;
+        const lineD = curvePath;
 
         areaPath.setAttribute('d', areaD);
         areaPath.setAttribute('class', 'area-fill');
@@ -290,5 +319,29 @@ document.addEventListener('DOMContentLoaded', () => {
         svg.appendChild(areaPath);
         svg.appendChild(linePath);
         todayChart.appendChild(svg);
+    }
+
+    function buildQuadraticPath(points) {
+        if (!points || points.length === 0) {
+            return '';
+        }
+        if (points.length === 1) {
+            return `M ${points[0].x},${points[0].y}`;
+        }
+
+        let d = `M ${points[0].x},${points[0].y}`;
+
+        for (let i = 1; i < points.length - 1; i += 1) {
+            const current = points[i];
+            const next = points[i + 1];
+            const midX = (current.x + next.x) / 2;
+            const midY = (current.y + next.y) / 2;
+            d += ` Q ${current.x},${current.y} ${midX},${midY}`;
+        }
+
+        const penultimate = points[points.length - 2];
+        const last = points[points.length - 1];
+        d += ` Q ${penultimate.x},${penultimate.y} ${last.x},${last.y}`;
+        return d;
     }
 });
