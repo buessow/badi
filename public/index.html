@@ -154,14 +154,17 @@
             max-height: 30vw;
         }
         .bar {
-            width: 100%;
-            background: #4a90e2;
+            width: calc(100% - 4px);
+            background: rgba(74, 144, 226, 0.5);
             border-radius: 2px 2px 0 0;
             position: relative;
             z-index: 2;
+            box-shadow: 0 0 0 1px rgba(44, 111, 178, 0.9);
+            box-sizing: border-box;
+            justify-self: center;
         }
         .bar.hour {
-            background: #2c6fb2;
+            background: rgba(44, 111, 178, 0.5);
         }
         .bar.missing {
             background: #ddd;
@@ -178,12 +181,12 @@
             z-index: 1;
         }
         .area-fill {
-            fill: rgba(255, 99, 132, 0.2);
+            fill: rgba(190, 190, 190, 0.7);
         }
         .area-line {
             fill: none;
-            stroke: rgba(255, 99, 132, 0.9);
-            stroke-width: 0.6;
+            stroke: rgba(140, 140, 140, 1);
+            stroke-width: 1.5;
             vector-effect: non-scaling-stroke;
             stroke-linecap: butt;
         }
