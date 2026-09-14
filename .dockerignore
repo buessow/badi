@@ -1,0 +1,12 @@
+node_modules
+.git
+.github
+.env
+run.sh
+*.csv
+migrations
+load_csv_to_db.js
+weekly.sql
+deploy_scp.sh
+systemd
+README.md

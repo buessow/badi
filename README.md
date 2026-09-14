@@ -43,8 +43,6 @@ Created automatically by any of the scripts (`ensureSchema`):
 ### Other files
 - [load_csv_to_db.js](load_csv_to_db.js) — one-off importer for backfilling history from a CSV export (columns like `Name (uid)`, plus a `Timestamp` column). Batches inserts (`BATCH_SIZE`, default 2000).
 - [weekly.sql](weekly.sql) — ad-hoc analysis queries used during development.
-- [deploy_scp.sh](deploy_scp.sh) — copies the app files to the deployment host via `scp`.
-- [systemd/](systemd/) — unit files to run the web server as a service and restart it daily.
 
 ## Requirements
 - Node.js (18+ recommended, for native `fetch`/modern syntax)
@@ -94,10 +92,17 @@ node load_csv_to_db.js
 ```
 
 ## Deployment
-The app is intended to run on a server under systemd:
-- [systemd/badi-web.service](systemd/badi-web.service) runs the web server (reads env from `/etc/badi/badi.env`, runs `run.sh`).
-- [systemd/badi-web-restart.service](systemd/badi-web-restart.service) + [systemd/badi-web-restart.timer](systemd/badi-web-restart.timer) restart it daily at 00:05.
+The app runs as a Docker image, built and pushed by [.github/workflows/deploy.yml](.github/workflows/deploy.yml) on every push to `main`:
+- Builds a multi-arch (`linux/amd64`, `linux/arm64`) image via `docker buildx` and pushes it to `ghcr.io/buessow/badi` (tagged `latest` and by commit SHA).
+- SSHes into the deployment host and runs `docker compose pull && docker compose up -d` to roll out the new image.
 
-Use [deploy_scp.sh](deploy_scp.sh) to upload the files, then enable the units with `systemctl`.
+The actual `docker-compose.yml` (env vars, port mapping, the `badi-web` and `badi-logger` services) lives in the [outabout-infra](https://github.com/buessow/outabout-infra) repo alongside the reverse proxy config, not in this repo — this repo only owns the application image.
 
-> Note: `.env`, `run.sh`, and `*.csv` are gitignored and must be provided on the server. `run.sh` is expected to export the environment and launch the app (e.g. both `badi.js` and `server.js`).
+To build and run the image locally:
+```bash
+docker build -t badi .
+docker run -p 8081:8081 --env-file .env badi                      # web server
+docker run --env-file .env badi node badi.js                      # data logger
+```
+
+> Note: `.env` and `*.csv` are gitignored and must be provided wherever the container runs (`DATABASE_URL` at minimum).

@@ -1,6 +1,0 @@
-[Unit]
-Description=Restart Badi web application
-
-[Service]
-Type=oneshot
-ExecStart=/bin/systemctl restart badi-web.service
