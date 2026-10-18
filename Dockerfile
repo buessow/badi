@@ -11,4 +11,4 @@ COPY public ./public
 USER node
 EXPOSE 8081
 
-CMD ["node", "-r", "newrelic", "server.js"]
+CMD ["node", "server.js"]
