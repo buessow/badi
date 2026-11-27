@@ -4,5 +4,9 @@
     "express": "^4.22.1",
     "pg": "^8.17.2",
     "ws": "^8.18.3"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.js"
   }
 }

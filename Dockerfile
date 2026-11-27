@@ -5,7 +5,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
-COPY server.js badi.js ./
+COPY server.js badi.js forecast.js calendar.js prediction-band.js ./
 COPY public ./public
 
 USER node

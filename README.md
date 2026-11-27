@@ -1,6 +1,6 @@
 # Badi Visitor Intelligence
 
-A small Node.js app that tracks and visualizes how busy public swimming pools ("Badis") in the Zürich area are over time. It polls a public occupancy feed, stores the readings in PostgreSQL, and serves a web dashboard with weekly average heatmaps and a live "today vs. typical day" chart.
+A small Node.js app that tracks and visualizes how busy public swimming pools ("Badis") in the Zürich area are over time. It polls a public occupancy feed, stores the readings in PostgreSQL, and serves a web dashboard with a seven-day forecast heatmap and a live "today vs. forecast" chart.
 
 ## How it works
 
@@ -15,25 +15,77 @@ A long-running collector. Once a minute it:
 On startup it ensures the schema exists, retrying with backoff (`DB_RETRY_ATTEMPTS`/`DB_RETRY_DELAY_MS`) until the database is reachable.
 
 ### 2. Web server — [server.js](server.js)
-An Express app that serves the static dashboard from [public/](public/) and exposes three JSON endpoints:
+An Express app serving the dashboard and three JSON endpoints:
 
 | Endpoint | Purpose |
 |----------|---------|
-| `GET /api/badis` | List of all pools (`uid`, `name`), sorted by name. |
-| `GET /api/data/:badi` | Weekday × hour matrix of **average** occupancy (the heatmap). Served from an in-memory cache. |
-| `GET /api/today/:badi` | Today's readings in 15-minute buckets (06:00–23:00) alongside the historical average for the same weekday/time. |
+| `GET /api/badis` | Pool list (`uid`, `name`). |
+| `GET /api/data/:badi` | Dated forecasts for today and the following six days, at 15-minute intervals from 06:00 to 22:45 Zurich time. |
+| `GET /api/week/:badi?start=YYYY-MM-DD` | Monday–Sunday week containing `start` (default: this week), up to 4 weeks ahead. Each 15-minute slot has `actual` (recorded, up to now) and, from today on, the forecast `value`. |
+| `GET /api/today/:badi` | Today's observed counts, forecast, and last observation timestamp. |
 
-Key details:
-- All time bucketing is done in the **`Europe/Zurich`** timezone.
-- The weekly-average heatmap is precomputed once at startup into an in-memory cache (`buildAverageCache`). Until it's ready, `/api/data/:badi` returns HTTP 503.
-- The server starts as **HTTPS** if `SSL_KEY` and `SSL_CERT` point to existing files, otherwise plain **HTTP**.
+[forecast.js](forecast.js) uses each pool's previous four matching weekdays within
+56 days. Observations are averaged into daily 15-minute slots first (at least five
+readings), so days with more polls do not get extra weight. Recent days receive
+more weight, with a 28-day half-life. For Zurich indoor pools (`SSD-*`, name contains
+`Hallenbad`), examples with the same calendar status receive twice the weight:
+regular days, school holidays, and public/bank holidays are separate categories.
+This is a modest weighting of recent history, not a fitted causal holiday effect.
+Fewer than two matching examples are marked as limited history. Missing slots
+remain null; observed zeros remain zero. Negative sensor values are excluded.
+
+[calendar.js](calendar.js) uses the [Zurich school calendar](https://www.stadt-zuerich.ch/schulferien)
+and [cantonal holiday dates](https://www.zh.ch/de/wirtschaft-arbeit/arbeitsbedingungen/arbeitsssicherheit-gesundheitsschutz/arbeits-ruhezeiten/feiertage.html).
+School classification covers 2026–2027 and must be extended for later years;
+unknown years fall back to recent weekday patterns. Berchtoldstag is included as
+a bank holiday. Knabenschiessen and Sechseläuten do not receive public-holiday
+status. Individual school training days, special closures and changing reservation
+plans are not modeled. School-holiday ranges include the intervening weekends.
+
+Forecasts use completed days only. Each selected pool gets a bounded indexed
+history query, cached for one hour; concurrent requests share the same work.
+The cache refreshes at Zurich midnight. The server starts without scanning history
+for all pools. Today's observations are fetched separately using the `(uid,time)`
+index. The forecast target is the whole-bath count, with no changing-room deduction,
+weather adjustment or live trend extrapolation. Outdoor pools get the recent weekday
+baseline only. Forecasts do not establish whether a facility is open.
+
+The server starts as HTTPS when `SSL_KEY` and `SSL_CERT` exist, otherwise HTTP.
 
 ### 3. Frontend — [public/index.html](public/index.html) + [public/script.js](public/script.js)
-A dependency-free vanilla-JS dashboard:
-- A dropdown to pick a Badi (the selection is reflected in the URL via `?badi=<uid>` so views are shareable/bookmarkable).
-- An **Average Occupancy** heatmap (Monday–Sunday × 06:00–22:00), colored on a white→blue scale.
-- A **Today** bar chart of 15-minute buckets, with the typical weekday average drawn as a smoothed area curve behind the bars, and the latest value shown in the title.
-- The page auto-refreshes every 5 minutes.
+A vanilla-JS dashboard with a shareable pool selection, a dated seven-day forecast
+heatmap and today's observations alongside the forecast. Missing forecasts appear
+as gaps, and live readings older than 15 minutes are flagged. The page refreshes
+every five minutes.
+
+### Validation
+Run `npm test` for calendar, DST, past-only training, missing-data, holiday-weighting
+and cache tests. `scripts/backtest.js` accepts a JSON array of `{bucket, value}`
+where `bucket` is the Unix timestamp divided by 900 and `value` is the observed
+15-minute mean. Run `node scripts/backtest.js observations.json 2026-10-01`.
+It compares past-only predictions with a recent baseline without calendar weights
+and an expanding same-weekday mean, reporting absolute visitor errors separately
+for school holidays and term dates.
+
+An exploratory City check used August–13 November 2026 observations and evaluated
+572 hourly sampled slots (08:00–20:00) from 1 October onward. Mean absolute errors
+were 24.6 visitors with calendar weighting, 26.2 for the recent baseline and 38.6
+for the expanding mean starting in August. Holiday-only errors were 21.8, 22.6
+and 22.4 respectively. This sample informed model selection; it is not an independent
+accuracy guarantee, and August closure periods affect the expanding baseline.
+
+A separate experiment, `node scripts/backtest-nowcast.js observations.json`, tests
+same-day correction on complete 15-minute data (`uid` is also required in each row).
+It adds half the mean residual from the preceding four completed buckets, halving
+that adjustment each hour of lead and clipping predicted counts at zero. It never
+uses the target bucket or later observations in the correction. It reports October
+and 1–13 November separately; parameters are fixed, not fitted to either period.
+On November City data, MAE changed from 16.7 to 11.2 for the next 15 minutes,
+17.1 to 15.3 for the 15-minute interval starting an hour later, and 17.1 to 16.2
+for the interval starting two hours later. All five reporting indoor pools improved
+at all three horizons in both months. These samples use every quarter-hour, so they
+differ from the hourly sampled check above. The correction is an experiment only;
+the application still serves the calendar-weighted recent baseline.
 
 ### Database schema
 Created automatically by any of the scripts (`ensureSchema`):
@@ -55,7 +107,7 @@ All configuration is via environment variables — nothing is hardcoded:
 |----------|---------|---------|-------------|
 | `DATABASE_URL` | all | — | PostgreSQL connection string (**required**). |
 | `PGSSL` | all | off | Set to `true` to enable SSL (with `rejectUnauthorized: false`). |
-| `DB_RETRY_ATTEMPTS` | badi.js, server.js | `5` | Schema/cache init retry count. |
+| `DB_RETRY_ATTEMPTS` | badi.js, server.js | `5` | Schema init retry count. |
 | `DB_RETRY_DELAY_MS` | badi.js, server.js | `2000` | Delay between retries. |
 | `PORT` | server.js | `8080` | Web server port. |
 | `HOST` / `HOSTNAME` | server.js | `0.0.0.0` | Bind address. |

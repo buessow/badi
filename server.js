@@ -6,24 +6,28 @@ const { Pool } = require('pg');
 
 const app = express();
 const port = process.env.PORT || 8080;
-const host = process.env.HOSTNAME || process.env.HOST || '0.0.0.0';
+const host = process.env.HOST || process.env.HOSTNAME || '0.0.0.0';
+const readOnly = process.env.READ_ONLY === 'true';
 
 app.use(express.static('public'));
 
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
+    options: readOnly ? '-c default_transaction_read_only=on' : undefined,
     ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : undefined
 });
 const dbRetryAttempts = Number(process.env.DB_RETRY_ATTEMPTS) || 5;
 const dbRetryDelayMs = Number(process.env.DB_RETRY_DELAY_MS) || 2000;
 
-const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const avgCache = new Map();
-let avgCacheReady = false;
+const { createForecastService } = require('./forecast');
+const forecasts = createForecastService(pool);
+pool.on('error', error => console.error('Idle database connection:', error.message));
 
 function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+const INSUFFICIENT_PRIVILEGE = '42501';
 
 async function withRetry(action, label, attempts, delayMs) {
     let lastError;
@@ -33,6 +37,9 @@ async function withRetry(action, label, attempts, delayMs) {
         } catch (error) {
             lastError = error;
             console.error(`${label} failed (attempt ${attempt}/${attempts}): ${error.message}`);
+            if (error.code === INSUFFICIENT_PRIVILEGE) {
+                break;
+            }
             if (attempt < attempts) {
                 await sleep(delayMs);
             }
@@ -65,66 +72,10 @@ async function ensureSchema() {
     `);
 }
 
-function buildEmptyResult() {
-    const result = {};
-    for (let d = 0; d < weekdays.length; d++) {
-        const dayName = weekdays[d];
-        result[dayName] = {};
-        for (let h = 0; h < 24; h++) {
-            result[dayName][h] = 0;
-        }
-    }
-    return result;
-}
-
 function parseUid(param) {
     if (!param) return null;
     const match = param.match(/\(([^)]+)\)\s*$/);
     return match ? match[1] : param;
-}
-
-async function buildAverageCache() {
-    const { rows } = await pool.query(
-        `
-            WITH bounds AS (
-                SELECT
-                    (date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') AT TIME ZONE 'Europe/Zurich') AS day_start_utc
-            )
-            SELECT
-                uid,
-                EXTRACT(DOW FROM time AT TIME ZONE 'Europe/Zurich') AS dow,
-                EXTRACT(HOUR FROM time AT TIME ZONE 'Europe/Zurich') AS hour,
-                AVG(currentfill) AS avg_fill
-            FROM occup, bounds
-            WHERE time < bounds.day_start_utc
-              AND currentfill IS NOT NULL
-            GROUP BY uid, dow, hour
-        `
-    );
-
-    avgCache.clear();
-
-    rows.forEach((row) => {
-        const uid = row.uid;
-        const weekdayIndex = Number(row.dow);
-        const hour = Number(row.hour);
-        const avg = row.avg_fill === null ? 0 : Number(row.avg_fill);
-
-        if (!avgCache.has(uid)) {
-            avgCache.set(uid, buildEmptyResult());
-        }
-
-        if (Number.isFinite(weekdayIndex) && Number.isFinite(hour)) {
-            const dayName = weekdays[weekdayIndex];
-            if (dayName && hour >= 0 && hour < 24) {
-                const value = Number.isFinite(avg) ? parseFloat(avg.toFixed(1)) : 0;
-                avgCache.get(uid)[dayName][hour] = value;
-            }
-        }
-    });
-
-    avgCacheReady = true;
-    console.log(`Loaded averages for ${avgCache.size} pools.`);
 }
 
 // Endpoint to get list of badis
@@ -138,117 +89,56 @@ app.get('/api/badis', async (req, res) => {
     }
 });
 
-// Endpoint to get average data for a specific badi
 app.get('/api/data/:badi', async (req, res) => {
-    const uid = parseUid(req.params.badi);
-    if (!uid) {
-        return res.status(400).json({ error: 'Invalid badi' });
+    try {
+        res.json(await forecasts.get(parseUid(req.params.badi)));
+    } catch (error) {
+        console.error('Forecast error:', error.message);
+        res.status(error.status || 503).json({ error: 'Forecast unavailable' });
     }
+});
 
-    if (!avgCacheReady) {
-        return res.status(503).json({ error: 'Average cache is still building' });
+app.get('/api/week/:badi', async (req, res) => {
+    const start = req.query.start;
+    if (start !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(start) || Number.isNaN(Date.parse(start)))) {
+        return res.status(400).json({ error: 'start must be a date (YYYY-MM-DD)' });
     }
-
-    const result = avgCache.get(uid) || buildEmptyResult();
-    res.json(result);
+    try {
+        res.json(await forecasts.getWeek(parseUid(req.params.badi), start));
+    } catch (error) {
+        console.error('Week error:', error.message);
+        res.status(error.status || 503).json({ error: error.status === 400 ? error.message : 'Forecast unavailable' });
+    }
 });
 
 app.get('/api/today/:badi', async (req, res) => {
-    const uid = parseUid(req.params.badi);
-    if (!uid) {
-        return res.status(400).json({ error: 'Invalid badi' });
-    }
-
     try {
-        const { rows } = await pool.query(
-            `
-                WITH bounds AS (
-                    SELECT
-                        (date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') AT TIME ZONE 'Europe/Zurich') AS day_start_utc,
-                        ((date_trunc('day', now() AT TIME ZONE 'Europe/Zurich') + interval '1 day') AT TIME ZONE 'Europe/Zurich') AS day_end_utc,
-                        EXTRACT(DOW FROM now() AT TIME ZONE 'Europe/Zurich') AS today_dow
-                ),
-                windowed AS (
-                    SELECT
-                        day_start_utc + interval '6 hours' AS window_start_utc,
-                        day_start_utc + interval '23 hours' AS window_end_utc,
-                        today_dow
-                    FROM bounds
-                ),
-                slots AS (
-                    SELECT generate_series(
-                        window_start_utc,
-                        window_end_utc - interval '15 minutes',
-                        interval '15 minutes'
-                    ) AS slot_time
-                    FROM windowed
-                ),
-                actual AS (
-                    SELECT
-                        (
-                            date_trunc('hour', time AT TIME ZONE 'Europe/Zurich')
-                            + floor(extract(minute from time AT TIME ZONE 'Europe/Zurich') / 15) * interval '15 minutes'
-                        ) AT TIME ZONE 'Europe/Zurich' AS slot_time,
-                        AVG(currentfill) AS avg_fill
-                    FROM occup, windowed
-                    WHERE uid = $1
-                      AND time >= windowed.window_start_utc
-                      AND time < windowed.window_end_utc
-                      AND currentfill IS NOT NULL
-                    GROUP BY slot_time
-                ),
-                historical AS (
-                    SELECT
-                        EXTRACT(HOUR FROM time AT TIME ZONE 'Europe/Zurich') AS hour,
-                        floor(extract(minute from time AT TIME ZONE 'Europe/Zurich') / 15) AS quarter,
-                        AVG(currentfill) AS avg_fill
-                    FROM occup, windowed
-                    WHERE uid = $1
-                      AND time < windowed.window_start_utc
-                      AND EXTRACT(DOW FROM time AT TIME ZONE 'Europe/Zurich') = windowed.today_dow
-                      AND currentfill IS NOT NULL
-                    GROUP BY hour, quarter
-                )
-                SELECT
-                    slots.slot_time,
-                    actual.avg_fill AS actual_fill,
-                    historical.avg_fill AS avg_fill
-                FROM slots
-                LEFT JOIN actual ON actual.slot_time = slots.slot_time
-                LEFT JOIN LATERAL (
-                    SELECT
-                        EXTRACT(HOUR FROM slots.slot_time AT TIME ZONE 'Europe/Zurich') AS hour,
-                        floor(extract(minute from slots.slot_time AT TIME ZONE 'Europe/Zurich') / 15) AS quarter
-                ) slot_parts ON true
-                LEFT JOIN historical
-                  ON historical.hour = slot_parts.hour
-                 AND historical.quarter = slot_parts.quarter
-                ORDER BY slots.slot_time
-            `,
-            [uid]
-        );
-
-        const today = rows.map((row) => ({
-            time: row.slot_time,
-            avg: row.actual_fill === null ? null : parseFloat(Number(row.actual_fill).toFixed(1))
-        }));
-
-        const average = rows.map((row) => ({
-            time: row.slot_time,
-            avg: row.avg_fill === null ? null : parseFloat(Number(row.avg_fill).toFixed(1))
-        }));
-
-        res.json({ today, average });
+        const uid = parseUid(req.params.badi);
+        const forecast = await forecasts.get(uid);
+        const { rows } = await pool.query(`
+            SELECT floor(extract(hour from time AT TIME ZONE 'Europe/Zurich') * 4
+                + extract(minute from time AT TIME ZONE 'Europe/Zurich') / 15)::int AS slot,
+                avg(currentfill)::float AS value, max(time) AS last_seen
+            FROM occup WHERE uid = $1
+              AND time >= ($2::date::timestamp AT TIME ZONE 'Europe/Zurich')
+              AND time < (($2::date + 1)::timestamp AT TIME ZONE 'Europe/Zurich')
+              AND currentfill >= 0
+            GROUP BY 1`, [uid, forecast.days[0].date]);
+        const actual = new Map(rows.map(row => [row.slot, row.value]));
+        res.json({
+            today: forecast.days[0].slots.map(row => ({ time: row.time, avg: actual.get(row.slot) ?? null })),
+            forecast: forecast.days[0].slots.map(row => ({ time: row.time, avg: row.value, lower: row.lower, upper: row.upper, intervalSamples: row.intervalSamples })),
+            lastSeen: rows.reduce((latest, row) => !latest || row.last_seen > latest ? row.last_seen : latest, null)
+        });
     } catch (error) {
-        console.error('DB error:', error.message);
-        res.status(500).json({ error: 'Database error' });
+        console.error('Forecast error:', error.message);
+        res.status(error.status || 503).json({ error: 'Forecast unavailable' });
     }
 });
 
 async function startServer() {
     try {
-        await withRetry(ensureSchema, 'DB init', dbRetryAttempts, dbRetryDelayMs);
-        await withRetry(buildAverageCache, 'Average cache', dbRetryAttempts, dbRetryDelayMs);
+        await withRetry(readOnly ? () => pool.query('SELECT 1') : ensureSchema, 'DB init', dbRetryAttempts, dbRetryDelayMs);
 
         let server;
         const sslKey = process.env.SSL_KEY;
@@ -272,6 +162,10 @@ async function startServer() {
         });
     } catch (error) {
         console.error('Failed to start server:', error.message);
+        if (error.code === INSUFFICIENT_PRIVILEGE && !readOnly) {
+            console.error('The database user cannot create or modify the schema. '
+                + 'If this is a read-only user, set READ_ONLY=true to skip schema setup and run without writes.');
+        }
         process.exit(1);
     }
 }
