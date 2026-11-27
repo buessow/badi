@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Swimmer on the Zurich flag">
+  <defs>
+    <clipPath id="tile"><rect width="128" height="128" rx="16"/></clipPath>
+    <!-- Zurich: divided from top left to bottom right, white upper right, blue lower left. -->
+    <clipPath id="white-half"><polygon points="0,0 128,0 128,128"/></clipPath>
+    <clipPath id="blue-half"><polygon points="0,0 0,128 128,128"/></clipPath>
+    <path id="wave" d="M-4 0 q10-7 20 0 t20 0 t20 0 t20 0 t20 0 t20 0 t20 0" fill="none" stroke-linecap="round"/>
+    <g id="waves">
+      <use href="#wave" y="92"/><use href="#wave" y="108"/><use href="#wave" y="124"/>
+    </g>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="128" height="128" fill="#ffffff"/>
+    <polygon points="0,0 0,128 128,128" fill="#1f5fae"/>
+    <!-- Pictogram swimmer (crawl): solid shapes, separated by gaps rather than outlines. -->
+    <g fill="#f0853d" stroke="#f0853d" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M36 87 L68 79" stroke-width="17"/>
+      <path d="M62 80 C70 28, 108 24, 117 66" fill="none" stroke-width="13"/>
+      <circle cx="90" cy="70" r="11" stroke="none"/>
+    </g>
+    <!-- Water cuts across the body so the swimmer sits in it; colours swap across the diagonal. -->
+    <g clip-path="url(#white-half)">
+      <use href="#waves" stroke="#ffffff" stroke-width="13"/>
+      <use href="#waves" stroke="#1f5fae" stroke-width="6"/>
+    </g>
+    <g clip-path="url(#blue-half)">
+      <use href="#waves" stroke="#1f5fae" stroke-width="13"/>
+      <use href="#waves" stroke="#ffffff" stroke-width="6"/>
+    </g>
+  </g>
+  <rect x="1" y="1" width="126" height="126" rx="15" fill="none" stroke="#1f5fae" stroke-width="2"/>
+</svg>

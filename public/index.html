@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Badi Visitor Intelligence</title>
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
     <style>
         body {
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -60,14 +61,9 @@
             z-index: 3;
             pointer-events: none;
         }
-        .header-icon svg {
+        .header-icon img {
             width: 100%;
             height: 100%;
-            fill: none;
-            stroke: #2c6fb2;
-            stroke-width: 6;
-            stroke-linecap: round;
-            stroke-linejoin: round;
         }
         @media (max-width: 768px) {
             .header-icon {
@@ -269,18 +265,8 @@
 <body>
     <div class="page-header">
         <h1>Badi Visitor Intelligence</h1>
-        <div class="header-icon" aria-hidden="true" title="Swimmer">
-            <svg viewBox="0 0 128 128" role="img" focusable="false" aria-label="Swimming icon">
-                <rect x="2" y="2" width="124" height="124" rx="6" fill="#ffffff" stroke="none"></rect>
-                <polygon points="2,2 2,126 126,126" fill="#2c6fb2"></polygon>
-                <g fill="none" stroke="#0b3d91" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="82" cy="34" r="10"></circle>
-                    <path d="M22 66 L58 42 L102 56"></path>
-                    <path d="M42 70 L78 88"></path>
-                    <path d="M8 92 q14-8 28 0 t28 0 t28 0 t28 0"></path>
-                    <path d="M4 106 q14-8 28 0 t28 0 t28 0 t28 0"></path>
-                </g>
-            </svg>
+        <div class="header-icon" aria-hidden="true">
+            <img src="icon.svg" alt="">
         </div>
     </div>
 
