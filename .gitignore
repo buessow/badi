@@ -3,3 +3,4 @@ node_modules/
 *.csv
 .env
 run.sh
+.envrc
